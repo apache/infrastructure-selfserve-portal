@@ -35,7 +35,10 @@ import json
 
 # If pipservice, we may use the pipservice module to define a config. Use if found.
 PIPSERVICE_CONFIG = os.path.join(os.path.realpath(".."), "selfserve-portal.yaml")
-CONFIG_FILE = PIPSERVICE_CONFIG if os.path.isfile(PIPSERVICE_CONFIG) else "config.yaml"
+# SELFSERVE_CONFIG overrides both (used by the test suite).
+CONFIG_FILE = os.environ.get("SELFSERVE_CONFIG") or (
+    PIPSERVICE_CONFIG if os.path.isfile(PIPSERVICE_CONFIG) else "config.yaml"
+)
 WEBMOD_MAILING_LIST_URL = "https://webmod.apache.org/lists"
 WHIMSY_COMMITTEE_URL = "https://whimsy.apache.org/public/committee-info.json"
 
@@ -74,7 +77,8 @@ class ServerConfiguration:
         if not self.debug_password:
             self.debug_password = str(uuid.uuid4())[:8]
         if self.debug_mode is True:
-            log.log("Debug mode enabled:")
+            log.log("WARNING: Debug mode enabled. Anyone with the debug password can log in as anyone")
+            log.log("WARNING: via http://localhost.../api/debug-login. Never enable this in production.")
             log.log(f"Debug username: {self.debug_user}")
             log.log(f"Debug password: {self.debug_password}")
         self.max_form_size = text_to_int(yml.get("max_form_size", "100mb"))
