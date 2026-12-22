@@ -128,6 +128,12 @@ class MessagingConfiguration:
         self.mail_relay = yml.get("mail_relay", asfpy.messaging.DEFAULT_MSA)
 
 
+class JiraConfiguration:
+    def __init__(self, yml: dict):
+        self.url = yml.get("url", "https://issues.apache.org/jira").rstrip("/")
+        self.token = yml.get("token")  # Personal access token of a Jira admin. Without it, all Jira actions fail.
+
+
 class JiraPSQLConfiguration:
     def __init__(self, yml: dict):
         if yml:
@@ -218,6 +224,7 @@ server = ServerConfiguration(cfg_yaml.get("server", {}))
 ldap = LDAPConfiguration(cfg_yaml.get("ldap", {}))
 storage = StorageConfiguration(cfg_yaml.get("storage", {}))
 messaging = MessagingConfiguration(cfg_yaml.get("messaging", {}))
+jira = JiraConfiguration(cfg_yaml.get("jira", {}))
 jirapsql = JiraPSQLConfiguration(cfg_yaml.get("jirapsql", {}))
 cwikimysql = CwikiMySQLConfiguration(cfg_yaml.get("cwikimysql", {}))
 projects: list[str] = []  # Filled every 10 min by get_projects_from_ldap
