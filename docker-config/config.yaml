@@ -41,3 +41,7 @@ jirapsql:
   user: psql
   password: psql
   dbname: jira
+
+jira:
+  url: https://issues.apache.org/jira
+  token: ~  # Personal access token of a Jira admin account. While unset, no calls are made to Jira.

@@ -21,117 +21,14 @@
 if not __debug__:
     raise RuntimeError("This code requires assert statements to be enabled")
 
-from ..lib import email, log, config
+from ..lib import email, log, config, jira
 import asfquart
 import asfquart.auth
 import asfquart.session
 import quart
 import re
-import asyncio
-import os
-import json
 
 RE_VALID_PROJECT_KEY = re.compile(r"^[A-Z0-9]+$")
-ACLI_CMD = "/opt/jira-cli/acli.sh"
-JIRA_SCHEME_FILES = {
-    "workflow": "/x1/acli/site/js/jiraworkflowschemes.json",
-}
-
-
-async def jira_user_exists(username: str):
-    """Checks if a jira user exists"""
-    proc = await asyncio.create_subprocess_exec(
-        ACLI_CMD,
-        *("jira", "--action", "getUser", "--userId", username, "--quiet"),
-    )
-    await proc.wait()
-    assert proc.returncode == 0, "Could not find the specified project lead ID in Jira"
-
-
-async def create_jira_project(
-    project_key: str,
-    project_name: str,
-    description: str,
-    project_lead: str,
-    issue_scheme: str,
-    workflow_scheme: str,
-    homepage_url: str,
-):
-    """Creates a new jira project"""
-    assert RE_VALID_PROJECT_KEY.match(project_key), "Invalid project key!"
-    proc = await asyncio.create_subprocess_exec(
-        ACLI_CMD,
-        *(
-            "jira",
-            "-v",
-            "--action",
-            "createProject",
-            "--project",
-            project_key,
-            "--name",
-            project_name,
-            "--description",
-            description,
-            "--lead",
-            project_lead,
-            "--issueTypeScheme",
-            issue_scheme,
-            "--workflowScheme",
-            workflow_scheme,
-            "--url",
-            homepage_url,
-            "--notificationScheme",
-            "Empty Scheme",
-            "--permissionScheme",
-            "_Default Permission Scheme_",
-        ),
-    )
-    await proc.wait()
-    assert proc.returncode == 0, "Could not create new jira project, it may already exist"
-
-
-async def set_project_access(project_key: str, ldap_project: str):
-    """Sets up default permissions for a project"""
-    assert RE_VALID_PROJECT_KEY.match(project_key), "Invalid space name!"
-    assert (
-        isinstance(ldap_project, str) and ldap_project and ldap_project in config.projects
-    ), "Please specify a valid PMC"
-
-    # Admin access for PMC
-    proc = await asyncio.create_subprocess_exec(
-        ACLI_CMD,
-        *(
-            "jira",
-            "--action",
-            "addProjectRoleActors",
-            "--project",
-            project_key,
-            "--role",
-            "administrators",
-            "--group",
-            f"{ldap_project}-pmc",
-        ),
-    )
-    await proc.wait()
-    assert proc.returncode == 0, f"Could not assign administrator access to {ldap_project}-pmc"
-
-    # Standard access to project committers
-    proc = await asyncio.create_subprocess_exec(
-        ACLI_CMD,
-        *(
-            "jira",
-            "--action",
-            "addProjectRoleActors",
-            "--project",
-            project_key,
-            "--role",
-            "committers",
-            "--group",
-            ldap_project,
-        ),
-    )
-    await proc.wait()
-    assert proc.returncode == 0, f"Could not assign write access to {ldap_project} committers"
 
 
 @asfquart.APP.route(
@@ -173,22 +70,22 @@ async def process_jira_space_create():
         assert isinstance(homepage_url, str) and homepage_url, "Please specify a homepage URL for this project"
 
         # Make sure project lead exists in Jira
-        await jira_user_exists(project_lead)
+        assert await jira.user_exists(project_lead), "Could not find the specified project lead ID in Jira"
 
         # Set up the new project
-        await create_jira_project(
-            project_key=project_key,
-            project_name=project_name,
-            project_lead=project_lead,
+        await jira.create_project(
+            key=project_key,
+            name=project_name,
             description=description,
-            issue_scheme=issue_scheme,
+            lead=project_lead,
+            url=homepage_url,
+            issue_type_scheme=issue_scheme,
             workflow_scheme=workflow_scheme,
-            homepage_url=homepage_url,
+            # Standard access: admin for PMC, read/write for committers
+            role_groups={"administrators": f"{ldap_project}-pmc", "committers": ldap_project},
         )
-        # Set standard access: admin for PMC, read/write for committers
-        await set_project_access(project_key, ldap_project)
 
-    except AssertionError as e:
+    except (AssertionError, jira.JiraError) as e:
         return {"success": False, "message": str(e)}
 
     # Notify
@@ -220,12 +117,8 @@ async def process_jira_space_create():
 @asfquart.auth.require
 async def list_schemes():
     """Lists current valid schemes for Jira"""
-    scheme_dict = {}
-    for key, filepath in JIRA_SCHEME_FILES.items():
-        if os.path.isfile(filepath):
-            try:
-                js = json.load(open(filepath))
-                scheme_dict[key] = js
-            except json.JSONDecodeError:  # Bad JSON file? :/
-                scheme_dict[key] = {}
+    try:
+        scheme_dict = {"workflow": [scheme["name"] for scheme in await jira.workflow_schemes()]}
+    except jira.JiraError:  # The form has working defaults, so it is still usable without the list
+        scheme_dict = {}
     return quart.jsonify(scheme_dict)

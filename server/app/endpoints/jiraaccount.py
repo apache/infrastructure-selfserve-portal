@@ -21,7 +21,7 @@
 if not __debug__:
     raise RuntimeError("This code requires assert statements to be enabled")
 
-from ..lib import config, email, utils
+from ..lib import config, email, jira, utils
 import asfquart
 import asfquart.auth
 import asfquart.session
@@ -30,7 +30,6 @@ import uuid
 import time
 import asfpy.sqlite
 import os
-import re
 import asyncio
 import aiohttp
 
@@ -77,9 +76,6 @@ CREATE TABLE IF NOT EXISTS blocked (
 JIRA_USER_DB = os.path.join(config.storage.db_dir, "jira.db")
 
 JIRA_DB = asfpy.sqlite.db(JIRA_USER_DB)
-
-# Log file for ACLI operations
-JIRA_ACLI_LOG = os.path.join(config.storage.db_dir, "acli.log")
 
 # Prefixes used the distinguish user and pmc threads
 # include 'jiraaccount-' as well to avoid possible clash with other modules
@@ -321,38 +317,8 @@ async def process_review():
         action = form_data.get("action")
         if action == "approve":
             try:
-                acli_arguments = (
-                    "jira",
-                    "-v", # for debugging (output goes to a journal)
-                    "--action",
-                    "addUser",
-                    "--userId",
-                    entry["userid"],
-                    "--userFullName",
-                    entry["realname"],
-                    "--userEmail",
-                    entry["email"],
-                )
-                proc = await asyncio.create_subprocess_exec(
-                    "/opt/jira-cli/acli.sh",
-                    *acli_arguments,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                stdout, stderr = await proc.communicate()
-                # Log things for debug purposes
-                with open(JIRA_ACLI_LOG, "a") as aclilog:
-                    aclilog.write(f"Ran ACLI with arguments: {' '.join(acli_arguments)}\n")
-                    aclilog.write(f"Process returned code {proc.returncode}\n")
-                    aclilog.write(f"stdout was: \n{stdout.decode()}\n")
-                    aclilog.write(f"stderr was: \n{stderr.decode()}\n")
-                    aclilog.write("---------------------------------------------\n\n")
-                # Check for known error messages in stderr:
-                assert b"A user with that username already exists" not in stderr, "An account with this username already exists in Jira"
-                assert not re.search(b"Client error: User '.+?' is already defined.", stderr or b""), "The Jira backend was unable to create this account due to a naming conflict. Please contact infrastructure and have them create the account."
-                # Check that call was okay (exit code 0)
-                assert proc.returncode == 0, "Jira account creation failed due to an internal server error."
-            except (AssertionError, FileNotFoundError) as e:
+                await jira.add_user(entry["userid"], entry["realname"], entry["email"])
+            except jira.JiraError as e:
                 return {"success": False, "message": str(e)}
 
             # Remove entry from pending db, append username to list of active jira users

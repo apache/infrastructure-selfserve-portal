@@ -28,7 +28,7 @@ message fails the build. Run both before pushing. Bump tool versions only in `re
 
 - `server/server.py` → `app.main()`; the app **must run with cwd `server/`** (paths like `../htdocs`, `../roleaccounts.txt`, `../selfserve-portal.yaml` are relative to it).
 - `server/app/endpoints/*.py` — one module per feature, registered by import in `endpoints/__init__.py`.
-- `server/app/lib/` — `config` (YAML → module globals + LDAP/webmod/whimsy refresh loops), `middleware`, `email`, `log` (incl. Slack), `utils` (validators), `tokens` (role-account bearer tokens).
+- `server/app/lib/` — `config` (YAML → module globals + LDAP/webmod/whimsy refresh loops), `middleware`, `email`, `log` (incl. Slack), `jira` (REST client), `utils` (validators), `tokens` (role-account bearer tokens).
 - `server/email_templates/*.txt` — `subject\n--\nbody`, rendered with `str.format(**variables)`.
 - `htdocs/*.html` — page *fragments*; `htdocs/js/selfserve.js` — all frontend logic.
 - `documentation/*.md` — policy docs. Not rendered by the app; user-facing text lives in `htdocs/`.
@@ -42,7 +42,8 @@ message fails the build. Run both before pushing. Bump tool versions only in `re
 - **Validation idiom**: `assert cond, "user-facing message"` inside `try/except AssertionError as e: return {"success": False, "message": str(e)}`. Responses are JSON `{"success": bool, "message": str}`.
 - **Auth**: `@asfquart.auth.require(any_of={R.pmc_member, R.root, ...})` with `from asfquart.auth import Requirements as R`; session via `await asfquart.session.read()`; form/JSON via `await asfquart.utils.formdata()`. Root (`session.isRoot`) generally bypasses project checks — preserve that.
 - **Mailing lists are queued, not created**: requests are JSON files in `storage.queue_dir`; external tooling pulls them via `GET /api/queue` (role account) and removes with `?rm=<file>`.
-- **Jira/Confluence actions shell out to ACLI** (`/opt/jira-cli/acli.sh`, `/opt/confluence-cli/acli.sh`) — only present in prod. Use `asyncio.create_subprocess_exec` with an argument list, never a shell string.
+- **Jira actions use the REST API** via `lib/jira.py` with a personal access token (`jira.token`). Don't go back to ACLI for Jira: it refuses most user/project actions with a token, and its password login predates Jira 10.2. Workflow schemes can't be listed over REST, so they are read from Jira's PostgreSQL.
+- **Confluence actions shell out to ACLI** (`/opt/confluence-cli/acli.sh`) — only present in prod. Use `asyncio.create_subprocess_exec` with an argument list, never a shell string.
 - Email templates use `str.format`: literal `{`/`}` must be doubled. Missing variables raise at send time.
 - Anything touching email, Slack, LDAP, Jira, or Confluence hits **real ASF services** unless you're in the docker setup. Don't point a dev instance at prod config.
 
