@@ -34,6 +34,12 @@ COMPILED_DIR = os.path.join(
     STATIC_DIR, "compiled"
 )  # Compiled HTML (template + content)
 
+# Retain links published before the service pages were renamed.
+LEGACY_PAGE_REDIRECTS = {
+    "mail.html": "/mailinglist-creation.html",
+    "jira.html": "/jira-project.html",
+}
+
 asfquart.generics.OAUTH_URL_INIT = "https://oauth.apache.org/auth?state=%s&redirect_uri=%s"
 asfquart.generics.OAUTH_URL_CALLBACK = "https://oauth.apache.org/token?code=%s"
 
@@ -61,6 +67,8 @@ def main():
     async def static_files(path="index.html"):
         if path.endswith("/"):
             path += "index.html"
+        if path in LEGACY_PAGE_REDIRECTS:
+            return quart.redirect(LEGACY_PAGE_REDIRECTS[path], code=301)
         if path.endswith(".html"):  # Serve HTML from the compiled output dir
             return await quart.send_from_directory(COMPILED_DIR, path)
         return await quart.send_from_directory(STATIC_DIR, path)
