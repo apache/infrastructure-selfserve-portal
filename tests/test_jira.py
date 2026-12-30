@@ -370,3 +370,11 @@ def test_approve_account_refused_keeps_the_request(fake, pending):
     assert "already exists" in result["message"]
     assert jiraaccount.JIRA_DB.fetchone("pending", token=pending["token"])
     assert not fake.mails
+
+
+def test_pending_request_messages():
+    jiraaccount.check_pending_request(None, "pending")
+    with pytest.raises(AssertionError, match="pending"):
+        jiraaccount.check_pending_request({"denied_ts": 0}, "pending")
+    with pytest.raises(AssertionError, match="denied.*24 hours"):
+        jiraaccount.check_pending_request({"denied_ts": 123}, "pending")

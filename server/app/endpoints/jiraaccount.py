@@ -151,6 +151,16 @@ async def check_project_blocked_jira():
         return {"blocked": False}
 
 
+def check_pending_request(request, pending_message):
+    """Reject duplicate requests with an explanation of the current state."""
+    if request is not None:
+        if request.get("denied_ts"):
+            raise AssertionError(
+                "A previous Jira account request was denied. Please wait 24 hours after the denial before applying again."
+            )
+        raise AssertionError(pending_message)
+
+
 @asfquart.APP.route(
     "/api/jira-account",
     methods=[
@@ -199,14 +209,16 @@ async def process_jiraaccount():
             assert (
                 JIRA_DB.fetchone("users", userid=desired_username) is None
             ), "The username you selected is already in use"
-            assert (
-                JIRA_DB.fetchone("pending", userid=desired_username) is None
-            ), "The username you selected is already in use"
+            check_pending_request(
+                JIRA_DB.fetchone("pending", userid=desired_username),
+                "The username you selected is already in use",
+            )
 
-            # Check that the requester does not already have a pending request
-            assert (
-                JIRA_DB.fetchone("pending", email=email_address) is None
-            ), "There is already a pending Jira account request associated with this email address. Please wait for it to be processed"
+            # Check that the requester does not already have a pending request.
+            check_pending_request(
+                JIRA_DB.fetchone("pending", email=email_address),
+                "There is already a pending Jira account request associated with this email address. Please wait for it to be processed",
+            )
             # INFRA-26199: Check infra-reports' userid db as well
             # (code extracted from check_user_exists_jira())
             async with aiohttp.ClientSession() as client:
